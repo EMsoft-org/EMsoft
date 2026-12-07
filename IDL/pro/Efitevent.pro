@@ -37,6 +37,7 @@
 ;
 ;> @date 03/19/14 MDG 1.0 first version
 ;> @date 08/03/16 MDG 1.1 modified default fit options
+;> @date 12/04/26 MDG 1.2 three-pattern mode events; removed references to non-existing mkjson widget
 ;--------------------------------------------------------------------------
 function Efitevent, event
 
@@ -51,6 +52,7 @@ common FitParameters, nFit, fitName, defValue, fitValue, fitStep, fitOnOff, fitM
 
 common EBSD_EMsoft, MCxtalname, MCmode, nsx, nsy, EkeV, Ehistmin, Ebinsize, depthmax, depthstep, MCsig, MComega, $
                     numEbins, numzbins, accum_e, accum_z, Masterenergyfile, npx, npy, nnE, numset, mLPNH, mLPSH, Masterxtalname, expEBSDpattern, EBSDpattern
+common Efitdisplaycommon, mask, maskready, expvector
 
 WIDGET_CONTROL, event.id, GET_UVALUE = eventval         ;find the user value
 
@@ -66,7 +68,7 @@ CASE eventval OF
                   for i=0,nFit-1 do WIDGET_CONTROL, set_value=0, Efitwidget_s.fitOnOff[i]
                 endif
                 if (Efitdata.fitmode eq 1) then begin
-                  for i=0,nFit-1 do WIDGET_CONTROL, set_value=0, Efitwidget_s.fitOnOff[0]
+                  for i=0,nFit-1 do WIDGET_CONTROL, set_value=0, Efitwidget_s.fitOnOff[i]
                   WIDGET_CONTROL, set_value=1, Efitwidget_s.fitOnOff[0]
                   WIDGET_CONTROL, set_value=1, Efitwidget_s.fitOnOff[2]
                   WIDGET_CONTROL, set_value=1, Efitwidget_s.fitOnOff[3]
@@ -75,7 +77,7 @@ CASE eventval OF
                   fitOnOff[2:3] = 1L
                 endif
                 if (Efitdata.fitmode eq 2) then begin
-                  for i=0,nFit-1 do WIDGET_CONTROL, set_value=0, Efitwidget_s.fitOnOff[0]
+                  for i=0,nFit-1 do WIDGET_CONTROL, set_value=0, Efitwidget_s.fitOnOff[i]
                   for i=5,7 do WIDGET_CONTROL, set_value=1, Efitwidget_s.fitOnOff[i]
                   fitOnOff = replicate(0L,nFit)
                   fitOnOff[5:7] = 1L
@@ -107,7 +109,9 @@ CASE eventval OF
 
         'CIRCULARMASK' : begin
                 Efitdata.showcircularmask = Core_WidgetChoiceEvent( Efitwidget_s.circularmask,  'Add circular mask? ')
-                if ((max(EBSDpattern) gt 0) or (max(expEBSDpattern) gt 0)) then Efit_showpattern
+                maskready = 0
+                Efit_makemask
+                Efit_showpattern      ; does nothing when no pattern is displayed
 	endcase
 
         'INVERSEGAUSSIAN' : begin
@@ -132,92 +136,75 @@ CASE eventval OF
         'DEToL' : begin
                 Efitdata.detoL = Core_WidgetChoiceEvent( Efitwidget_s.fitOnOff[0],  'Fit scintillator distance? ')
                 if (Efitdata.detoL eq 0) then fitOnOff[0] = 0 else fitOnOff[0] = 1
-                if (total(fitOnOff) gt 0) then begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =1
-                end else begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =0
-                endelse
 	endcase
 
         'DEToOMEGA' : begin
                 Efitdata.detoomega = Core_WidgetChoiceEvent( Efitwidget_s.fitOnOff[1],  'Fit sample omega angle? ')
                 if (Efitdata.detoomega eq 0) then fitOnOff[1] = 0 else fitOnOff[1] = 1
-                if (total(fitOnOff) gt 0) then begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =1
-                end else begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =0
-                endelse
 	endcase
 
         'DEToXPC' : begin
                 Efitdata.detoxpc = Core_WidgetChoiceEvent( Efitwidget_s.fitOnOff[2],  'Fit pattern center x? ')
                 if (Efitdata.detoxpc eq 0) then fitOnOff[2] = 0 else fitOnOff[2] = 1
-                if (total(fitOnOff) gt 0) then begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =1
-                end else begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =0
-                endelse
 	endcase
 
         'DEToYPC' : begin
                 Efitdata.detoypc = Core_WidgetChoiceEvent( Efitwidget_s.fitOnOff[3],  'Fit pattern center y? ')
                 if (Efitdata.detoypc eq 0) then fitOnOff[3] = 0 else fitOnOff[3] = 1
-                if (total(fitOnOff) gt 0) then begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =1
-                end else begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =0
-                endelse
 	endcase
 
         'DEToGAMMA' : begin
                 Efitdata.detogamma = Core_WidgetChoiceEvent( Efitwidget_s.fitOnOff[4],  'Fit intensity gammma? ') 
                 if (Efitdata.detogamma eq 0) then fitOnOff[4] = 0 else fitOnOff[4] = 1
-                if (total(fitOnOff) gt 0) then begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =1
-                end else begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =0
-                endelse
 	endcase
 
         'DETophi1' : begin
                 Efitdata.detophi1 = Core_WidgetChoiceEvent( Efitwidget_s.fitOnOff[5],  'Fit Euler phi1 angle? ')
                 if (Efitdata.detophi1 eq 0) then fitOnOff[5] = 0 else fitOnOff[5] = 1
-                if (total(fitOnOff) gt 0) then begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =1
-                end else begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =0
-                endelse
 	endcase
 
         'DETophi' : begin
                 Efitdata.detophi = Core_WidgetChoiceEvent( Efitwidget_s.fitOnOff[6],  'Fit Euler Phi angle? ')
                 if (Efitdata.detophi eq 0) then fitOnOff[6] = 0 else fitOnOff[6] = 1
-                if (total(fitOnOff) gt 0) then begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =1
-                end else begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =0
-                endelse
 	endcase
 
         'DETophi2' : begin
                 Efitdata.detophi2 = Core_WidgetChoiceEvent( Efitwidget_s.fitOnOff[7],  'Fit Euler phi2 angle? ')
                 if (Efitdata.detophi2 eq 0) then fitOnOff[7] = 0 else fitOnOff[7] = 1
-                if (total(fitOnOff) gt 0) then begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =1
-                end else begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =0
-                endelse
 	endcase
 
        'DETotheta' : begin
                 Efitdata.detotheta= Core_WidgetChoiceEvent( Efitwidget_s.fitOnOff[8],  'Fit detector tilt angle? ')
                 if (Efitdata.detotheta eq 0) then fitOnOff[8] = 0 else fitOnOff[8] = 1
-                if (total(fitOnOff) gt 0) then begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =1
-                end else begin
-                  WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive =0
-                endelse
 	endcase
+
+        'NPATMODE' : begin
+                mode = Core_WidgetChoiceEvent( Efitwidget_s.npatmode, 'Three-pattern mode? ')
+                if (mode eq 1) then begin
+                  Efit_storeEulers
+                  Efitdata.npat = 3
+                  WIDGET_CONTROL, Efitwidget_s.patselect, SENSITIVE=1
+                  if (total(Efitdata.patloaded) lt 3) then Core_Print,'Load experimental patterns 2 and 3 and set their (i,j) coordinates and starting Euler angles'
+                end else begin
+                  Efit_selectpattern, 0
+                  Efitdata.npat = 1
+                  WIDGET_CONTROL, Efitwidget_s.patselect, SENSITIVE=0
+                endelse
+                Efit_updatePC,/display
+; the display window has one or three panels, so it needs to be recreated
+                if (XRegistered("Efit_display") NE 0) then begin
+                  WIDGET_CONTROL, Efitwidget_s.displaybase, /DESTROY
+                  Efit_display
+                  maskready = 0
+                  Efit_showpattern
+                endif
+        endcase
+
+        'PATSELECT' : begin
+                k = Core_WidgetChoiceEvent( Efitwidget_s.patselect, 'Current pattern index set to ', /value)
+                Efit_selectpattern, k
+                if (XRegistered("Efit_display") NE 0) then Efit_showpattern
+        endcase
 
         'DISPLAYOPTION' : begin   ; this comes from the Efit_control widget...
                 Efitdata.displayoption = Core_WidgetChoiceEvent( Efitwidget_s.displayoption, 'Set option to ',/value)

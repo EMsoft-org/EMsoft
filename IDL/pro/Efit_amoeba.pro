@@ -19,6 +19,7 @@ Function amotry, p, y, psum, func, ihi, fac
   compile_opt hidden
 
 common Efit_widget_common, Efitwidget_s
+common cancelcommon, cancel
 
   fac1 = (1.0 - fac) / n_elements(psum)
   fac2 = fac1  - fac
@@ -31,16 +32,31 @@ common Efit_widget_common, Efitwidget_s
     endif
 
 ; added by MDG, 10/20/15, to allow for a widget cancel event
-    cancelEvent = WIDGET_EVENT(Efitwidget_s.cancelbutton,/nowait)
-    eventName = Tag_Names(cancelEvent, /Structure_Name)
-    if (eventName eq "WIDGET_BUTTON") then return,-2
+; modified 12/04/26: the cancel request is signaled through the cancel common variable
+; (a return value of -2 could be confused with a valid function value)
+  Efit_amoeba_checkcancel
 
   return, ytry
 end
 
+pro Efit_amoeba_checkcancel
+; sets cancel=1 when the user pressed the ABORT FIT button
+  compile_opt hidden
+common Efit_widget_common, Efitwidget_s
+common cancelcommon, cancel
+
+  cancelEvent = WIDGET_EVENT(Efitwidget_s.cancelbutton,/nowait)
+  eventName = Tag_Names(cancelEvent, /Structure_Name)
+  if (eventName eq "WIDGET_BUTTON") then cancel = 1
+end
+
 
 Function Efit_amoeba, ftol, FUNCTION_NAME=func, FUNCTION_VALUE=y, $
-	NCALLS = ncalls, NMAX = nmax, P0 = p0, SCALE=scale, SIMPLEX=p
+	NCALLS = ncalls, NMAX = nmax, P0 = p0, SCALE=scale, SIMPLEX=p, STATUS=status
+;
+; STATUS (output, added 12/04/26): 0 = converged, -1 = maximum number of
+;   iterations reached, -2 = interrupted by the user.  In all cases the
+;   function returns the best parameter set found so far.
 ; The Numerical Recipes procedure Amoeba, with some embellishments.
 ;
 ; Reference: Numerical Recipes, 2nd Edition, Page 411.
@@ -162,7 +178,12 @@ Function Efit_amoeba, ftol, FUNCTION_NAME=func, FUNCTION_VALUE=y, $
 ;	DMS, May, 1996.	Written.
 ;-
 
+
 common Efit_widget_common, Efitwidget_s
+common cancelcommon, cancel
+
+cancel = 0
+status = 0
 
 if keyword_set(scale) then begin  ;If set, then p0 is initial starting pnt
    ndim = n_elements(p0)
@@ -178,18 +199,23 @@ if n_elements(func) eq 0 then func = 'FUNC'
 if n_elements(nmax) eq 0 then nmax = 5000L
 
 y = replicate(call_function(func, p[*,0]), mpts)  ;Init Y to proper type
-; added by MDG, 10/20/15, to allow for a widget cancel event
-          cancelEvent = WIDGET_EVENT(Efitwidget_s.cancelbutton,/nowait)
-          eventName = Tag_Names(cancelEvent, /Structure_Name)
-          if (eventName eq "WIDGET_BUTTON") then return,-2
-
-for i=1, ndim do y[i] = call_function(func, p[*,i]) ;Fill in rest of the vals
-; added by MDG, 10/20/15, to allow for a widget cancel event
-          cancelEvent = WIDGET_EVENT(Efitwidget_s.cancelbutton,/nowait)
-          eventName = Tag_Names(cancelEvent, /Structure_Name)
-          if (eventName eq "WIDGET_BUTTON") then return,-2
-
 ncalls = 0L
+Efit_amoeba_checkcancel
+if (cancel eq 1) then begin
+  status = -2
+  return, p[*,0]
+endif
+
+for i=1, ndim do begin
+  y[i] = call_function(func, p[*,i]) ;Fill in rest of the vals
+  Efit_amoeba_checkcancel
+  if (cancel eq 1) then begin
+    status = -2
+    best = (where(y[0:i] eq min(y[0:i])))[0]
+    return, p[*,best]
+  endif
+endfor
+
 psum = total(p,2)
 
 while ncalls le nmax do begin		;Each iteration
@@ -210,39 +236,32 @@ while ncalls le nmax do begin		;Each iteration
     
   ncalls = ncalls + 2
   ytry = amotry(p, y, psum, func, ihi, -1.0)
+  if (cancel eq 1) then break
   if ytry le y[ilo] then begin
     ytry = amotry(p,y,psum, func, ihi, 2.0) ;$
-
-; added by MDG, 10/20/15, to allow for a widget cancel event
-    if (n_elements(ytry) ne ndim) then begin
-        if (ytry eq -2) then return,-2
-    endif
-
+    if (cancel eq 1) then break
   end else if ytry ge y[inhi] then begin
     ysave = y[ihi]
     ytry = amotry(p,y,psum,func, ihi, 0.5)
-
-; added by MDG, 10/20/15, to allow for a widget cancel event
-    if (n_elements(ytry) ne ndim) then begin
-        if (ytry eq -2) then return,-2
-    endif
-
+    if (cancel eq 1) then break
     if ytry ge ysave then begin
 	for i=0, ndim do if i ne ilo then begin
 	  psum = 0.5 * (p[*,i] + p[*,ilo])
 	  p[*,i] = psum
 	  y[i] = call_function(func, psum)
-
-; added by MDG, 10/20/15, to allow for a widget cancel event
-          cancelEvent = WIDGET_EVENT(Efitwidget_s.cancelbutton,/nowait)
-          eventName = Tag_Names(cancelEvent, /Structure_Name)
-          if (eventName eq "WIDGET_BUTTON") then return,-2
-
+          Efit_amoeba_checkcancel
+          if (cancel eq 1) then break
 	  endif
+        if (cancel eq 1) then break
 	ncalls = ncalls + ndim
 	psum = total(p,2)
 	endif		;ytry ge ysave
     endif else ncalls = ncalls  - 1
   endwhile
-  return, -1		;Here, the function failed to converge.
+
+; interrupted by the user (status = -2) or no convergence (status = -1);
+; return the best point of the current simplex
+  if (cancel eq 1) then status = -2 else status = -1
+  ilo = (sort(y))[0]
+  return, p[*,ilo]
 end

@@ -37,77 +37,36 @@
 ;
 ;> @date 10/15/15 MDG 1.0 first attempt at a user-friendly interface
 ;> @date 10/17/15 MDG 1.1 integrated with EMdymod.f90 routine
+;> @date 12/04/26 MDG 1.2 three-pattern mode; call_external moved to Efit_simulate
 ;--------------------------------------------------------------------------
 pro Efitcalc,dummy
 compile_opt idl2 
 
 common Efit_widget_common, Efitwidget_s
 common Efit_data_common, Efitdata
-
 common EBSD_EMsoft, MCxtalname, MCmode, nsx, nsy, EkeV, Ehistmin, Ebinsize, depthmax, depthstep, MCsig, MComega, $
                     numEbins, numzbins, accum_e, accum_z, Masterenergyfile, npx, npy, nnE, numset, mLPNH, mLPSH, Masterxtalname, expEBSDpattern, EBSDpattern
-common getenv_common, librarylocation
+common Efit_threepattern_common, expEBSDpatterns, EBSDpatterns
 
 ; first convert the Euler angle triplet (in degrees) to a quaternion
+Efit_storeEulers
 Efitdata.quaternion = Core_eu2qu( [Efitdata.detphi1, Efitdata.detphi, Efitdata.detphi2] )
 
-; determine whether or not we can re-use the rgx, rgy, rgz arrays in SingleEBSDPattern
-; if the sum of the first four fitOnOff values is zero, and the remainder is not, then recompute = 1 after the first call_external, else 0
+if (Efitdata.npat eq 3) then begin
+; three-pattern mode: compute all three patterns, each with its own pattern center and orientation
+  for k=0,2 do begin
+    pc = Efit_PCshift(k, Efitdata.detxpc, Efitdata.detypc, Efitdata.detL)
+    EBSDpatterns[*,*,k] = Efit_simulate(pc[0], pc[1], pc[2], Efitdata.detomega, Efitdata.dettheta, $
+                                        Core_eu2qu( Efitdata.eulers[0:2,k] ))
+  endfor
+  EBSDpattern = reform(EBSDpatterns[*,*,Efitdata.curpat])
+end else begin
+; single-pattern mode (the call_external setup is in Efit_simulate)
+  EBSDpattern = Efit_simulate(Efitdata.detxpc, Efitdata.detypc, Efitdata.detL, Efitdata.detomega, $
+                              Efitdata.dettheta, Efitdata.quaternion)
+  if (n_elements(EBSDpatterns) gt 1) then EBSDpatterns[*,*,0] = EBSDpattern
+endelse
 
-; set up the ipar and fpar arrays; all integers must be long64 !!!!
-ipar = lon64arr(10)
-ipar[0] = long64(2) ; long(recompute) ; 1 if rgx, rgy, rgz detector arrays need to be computed, 0 if not (arrays will have save status)
-ipar[1] = long64(Efitdata.detnumsx)
-ipar[2] = long64(Efitdata.detnumsy)
-ipar[3] = long64(numEbins)
-ipar[4] = long64(nsx)
-ipar[5] = long64(npx)
-ipar[6] = long64(numset)
-ipar[7] = long64(1)
-ipar[8] = long64(1)
-ipar[9] = long64(numEbins)
-
-nfpar = long(13)
-fpar = fltarr(nfpar)
-fpar[0] = Efitdata.detxpc
-fpar[1] = Efitdata.detypc
-fpar[2] = Efitdata.detdelta
-fpar[3] = Efitdata.detMCsig
-fpar[4] = Efitdata.detomega
-fpar[5] = Efitdata.dettheta
-fpar[6] = Efitdata.detL
-fpar[7] = Efitdata.detbeamcurrent
-fpar[8] = Efitdata.detdwelltime
-quats = Efitdata.quaternion
-
-EBSDpattern = fltarr(Efitdata.detnumsx,Efitdata.detnumsy)
-;Efit_getEBSDpattern, ipar, fpar, quats
-
-callname = 'getEBSDPatternsWrapper'
-
-if (!version.os eq 'darwin') then begin
-    res = call_external(librarylocation+'/libEMsoftLib.dylib', callname, $
-                       ipar, fpar, EBSDpattern, quats, float(accum_e), mLPNH, mLPSH, /F_VALUE, /VERBOSE, /SHOW_ALL_OUTPUT)
-endif
-
-; if (!version.os eq 'Win32') then begin
-;     res = call_external(librarylocation+'/EMsoftLib.dll', callname, $
-;                       ipar, fpar, EBSDpattern, quats, float(accum_e), mLPNH, mLPSH, /F_VALUE, /VERBOSE, /SHOW_ALL_OUTPUT)
-; endif
-
-; if (!version.os eq 'linux') then begin
-;     res = call_external(librarylocation+'/libEMsoftLib.so', callname, $
-;                       ipar, fpar, EBSDpattern, quats, float(accum_e), mLPNH, mLPSH, /F_VALUE, /VERBOSE, /SHOW_ALL_OUTPUT)
-; endif
-
-; IDL puts the pattern origin in the lower left corner so we need to flip the pattern vertically. 
-EBSDpattern = reverse(reform(EBSDpattern),2)
-
-; if (res ne 1.0) then begin
-;   Core_print,'getEBSDPatternsWrapper return code = '+string(res,format="(F4.1)")
-; end 
-
-wset,Efitdata.drawID
 Efit_showpattern
 
 end

@@ -36,17 +36,21 @@
 ;> @brief compute the x*, y*, z* parameters and display them (optional)
 ;
 ;> @date 08/05/16 MDG 1.0 
+;> @date 12/04/26 MDG 1.1 refers to the current pattern in the three-pattern mode
 ;--------------------------------------------------------------------------
 pro Efit_updatePC,display=display
-;
-;------------------------------------------------------------
-; common blocks
+; x*, y*, z* of the current pattern (pattern Efitdata.curpat in the three-pattern mode)
+
 common Efit_widget_common, Efitwidget_s
 common Efit_data_common, Efitdata
 
-Efitdata.xstar = (Efitdata.detnumsx*0.5 + Efitdata.detxpc)/float(Efitdata.detnumsx)
-Efitdata.ystar = (Efitdata.detnumsy*0.5 + Efitdata.detypc)/float(Efitdata.detnumsx)
-Efitdata.zstar = Efitdata.detL / float(Efitdata.detnumsx*Efitdata.detdelta)
+if (Efitdata.npat eq 3) then begin
+  pc = Efit_PCshift(Efitdata.curpat, Efitdata.detxpc, Efitdata.detypc, Efitdata.detL)
+end else pc = [Efitdata.detxpc, Efitdata.detypc, Efitdata.detL]
+
+Efitdata.xstar = (Efitdata.detnumsx*0.5 + pc[0])/float(Efitdata.detnumsx)
+Efitdata.ystar = (Efitdata.detnumsy*0.5 + pc[1])/float(Efitdata.detnumsx)
+Efitdata.zstar = pc[2] / float(Efitdata.detnumsx*Efitdata.detdelta)
 
 if (keyword_set(display)) then begin
   WIDGET_CONTROL, SET_VALUE=string(Efitdata.xstar,FORMAT='(F6.4)'), Efitwidget_s.xstar

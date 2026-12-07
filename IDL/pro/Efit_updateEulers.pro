@@ -36,39 +36,24 @@
 ;> @brief update the Euler angles after a pattern center change 
 ;
 ;> @date 09/26/22 MDG 1.0 
+;> @date 12/04/26 MDG 1.1 uses Efit_PCrotation; updates all three patterns in the three-pattern mode
 ;--------------------------------------------------------------------------
 pro Efit_updateEulers,newx,newy
-;
-;------------------------------------------------------------
-; common blocks
+; A manual pattern center change from (detxpc, detypc) to (newx, newy) causes an apparent 
+; pattern rotation; this routine updates the Euler angles to remove that rotation. In the 
+; three-pattern mode the Euler angles of all three patterns are updated.
+
 common Efit_widget_common, Efitwidget_s
 common Efit_data_common, Efitdata
-common constrainedparameters, c_sv
 
-alpha = !pi*0.5+(Efitdata.dettheta-Efitdata.detMCsig)*!dtor
-Lval = Efitdata.detL
-dx = (newx - Efitdata.detxpc) * Efitdata.detdelta / Lval
-dy = (newy - Efitdata.detypc) * Efitdata.detdelta  / Lval
-quat = Core_eu2qu( [Efitdata.detphi1, Efitdata.detphi, Efitdata.detphi2] )
-if ((dx eq 0.0) and (dy eq 0.0)) then begin
-  quats = quat
-end else begin
-  rho = sqrt( dx^2+dy^2 )
-  n = [dx*cos(alpha),-dy,-dx*sin(alpha)]/rho
-  rho = sqrt(1.D0+dx^2+dy^2)
-  omega = acos(1.D0/rho)
+Efit_storeEulers
+if (Efitdata.npat eq 3) then npat = 3 else npat = 1
+for k=0,npat-1 do begin
+  if (npat eq 3) then Lk = (Efit_PCshift(k, Efitdata.detxpc, Efitdata.detypc, Efitdata.detL))[2] else Lk = Efitdata.detL
+  quats = Efit_PCrotation( Efitdata.eulers[0:2,k], newx-Efitdata.detxpc, newy-Efitdata.detypc, Lk, Efitdata.dettheta )
+  Efitdata.eulers[0:2,k] = Core_qu2eu( quats )
+endfor
 
-  qu = Core_ax2qu( [ n[0], n[1], n[2], omega ] )
-  quats = float(reform(Core_quatmult(quat,qu),4,1))
-endelse
-
-neweu = Core_qu2eu( quats )
-Efitdata.detphi1 = neweu[0];/!dtor
-Efitdata.detphi = neweu[1];/!dtor
-Efitdata.detphi2 = neweu[2];/!dtor
-
-WIDGET_CONTROL, SET_VALUE=string(Efitdata.detphi1,FORMAT='(F9.2)'), Efitwidget_s.fitValue[5]
-WIDGET_CONTROL, SET_VALUE=string(Efitdata.detphi,FORMAT='(F9.2)'), Efitwidget_s.fitValue[6]
-WIDGET_CONTROL, SET_VALUE=string(Efitdata.detphi2,FORMAT='(F9.2)'), Efitwidget_s.fitValue[7]
+Efit_showEulers
 
 end

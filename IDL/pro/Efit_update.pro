@@ -37,245 +37,43 @@
 ;
 ;> @date 10/20/15 MDG 1.0 first version
 ;> @date 11/04/15 MDG 1.1 modified to accommodate changes in EMdymod.f90
+;> @date 12/04/26 MDG 1.2 uses Efit_simulate, Efit_preprocess and Efit_similarity
 ;--------------------------------------------------------------------------
 function Efit_update, param
-
+;
 ;------------------------------------------------------------
 ; common blocks
 common Efit_widget_common, Efitwidget_s
 common Efit_data_common, Efitdata
-common fontstrings, fontstr, fontstrlarge, fontstrsmall
-
-common CommonCore, status, logmode, logunit
 common FitParameters, nFit, fitName, defValue, fitValue, fitStep, fitOnOff, fitManualStep, fitManualUpDown, fitUserLabel, fitStepLabel, fitOnOffLabel, fitUpLabel, fitDownLabel, fitManualStepLabel, fitIterations
-
-
 common EBSD_EMsoft, MCxtalname, MCmode, nsx, nsy, EkeV, Ehistmin, Ebinsize, depthmax, depthstep, MCsig, MComega, $
                     numEbins, numzbins, accum_e, accum_z, Masterenergyfile, npx, npy, nnE, numset, mLPNH, mLPSH, Masterxtalname, expEBSDpattern, EBSDpattern
 
-common cancelcommon, cancel
-common Efitdisplaycommon, mask, maskready, expvector
-common getenv_common, librarylocation
-common inverseGaussian, inverseGaussianMask
-
-nset = size(param,/dimensions)
-nset = nset[0]
-
-; set up the ipar and fpar arrays; all integers must be long64 !!!!
-; none of the integer parameters are refinable, so this part is always the same
-nipar = long(10)
-ipar = lon64arr(nipar)
-
-; ipar(1) = 1 if rgx, rgy, rgz detector arrays need to be computed, 0 if not (arrays will have save status)
-; ipar(2) = detnumsx
-; ipar(3) = detnumsy
-; ipar(4) = detnumEbins
-; ipar(5) = mcnsx
-; ipar(6) = mpnpx
-; ipar(7) = numset
-; ipar(8) = numquats
-; ipar(9) = 1
-; ipar(10) = detnumEbins
-
-ipar[0] = long64(2) ; long(recompute) ; 1 if rgx, rgy, rgz detector arrays need to be computed, 0 if not (arrays will have save status)
-; the following lines resulted in a crash of the EMdymod routine... not sure why, so they are commented out for now... program will
-; run marginally slower this way...
-;if ((fitIterations gt 0L) and (total(fitOnOff[0:4]) eq 0)) then begin
-;  ipar[0] = long64(0) 
-;endif
-ipar[1] = long64(Efitdata.detnumsx)
-ipar[2] = long64(Efitdata.detnumsy)
-ipar[3] = long64(numEbins)
-ipar[4] = long64(nsx)
-ipar[5] = long64(npx)
-ipar[6] = long64(numset)
-ipar[7] = long64(1)
-ipar[8] = long64(1)
-ipar[9] = long64(numEbins)
-
-nfpar = long(13)
-fpar = fltarr(nfpar)
-
-; fpar(1) = enl%xpc
-; fpar(2) = enl%ypc
-; fpar(3) = enl%delta
-; fpar(4) = enl%MCsig
-; fpar(5) = enl%omega
-; fpar(6) = enl%thetac
-; fpar(7) = enl%L
-; fpar(8) = enl%beamcurrent
-; fpar(9) = enl%dwelltime
-
-
-; loop through all potential fitting parameters
-; this is a little tricky, since there are many potential combinations of fitting parameters
-np = 0
-if (fitOnOff[0] eq 1) then begin
-  fpar[6] = param[np]
-  np += 1
-end else fpar[6] = fitValue[0]
-
-if (fitOnOff[1] eq 1) then begin
-  fpar[4] = param[np]
-  np += 1
-end else fpar[4] = fitValue[1]
-
-if (fitOnOff[2] eq 1) then begin
-  fpar[0] = param[np]
-  np += 1
-end else fpar[0] = fitValue[2]
-
-if (fitOnOff[3] eq 1) then begin
-  fpar[1] = param[np]
-  np += 1
-end else fpar[1] = fitValue[3]
-
-if (fitOnOff[4] eq 1) then begin
-  Efitdata.detgamma = param[np]
-  np += 1
-end else Efitdata.detgamma = fitValue[4]
-
-; here are the remaining constants
-fpar[2] = Efitdata.detdelta
-fpar[3] = Efitdata.detMCsig
-fpar[7] = Efitdata.detbeamcurrent
-fpar[8] = Efitdata.detdwelltime
-
-; and finally convert the Euler angle triplet (in degrees) to a quaternion
-; they are either refinable or not
-if (fitOnOff[5] eq 1) then begin
-    phi1 = param[np]
-    np += 1
-end else phi1 = fitValue[5]
-if (fitOnOff[6] eq 1) then begin
-    phi = param[np]
-    np += 1
-end else phi = fitValue[6]
-if (fitOnOff[7] eq 1) then begin
-    phi2 = param[np]
-    np += 1
-end else phi2 = fitValue[7]
-Efitdata.quaternion = Core_eu2qu( [phi1, phi, phi2] )
-quats = Efitdata.quaternion[0:3]
-
-if (fitOnOff[8] eq 1) then begin
-  fpar[5] = param[np]
-  np += 1
-end else fpar[5] = fitValue[8]
-
-; initialize the simulated pattern array
-EBSDpattern = fltarr(Efitdata.detnumsx,Efitdata.detnumsy)
-;Efit_getEBSDpattern, ipar, fpar, quats
-
-callname = 'getEBSDPatternsWrapper'
-faccum_e = float(accum_e)
-if (!version.os eq 'darwin') then begin
-res = call_external(librarylocation+'/libEMsoftLib.dylib', callname, $
-                    ipar, fpar, EBSDpattern, quats, faccum_e, mLPNH, mLPSH, /F_VALUE, /VERBOSE, /SHOW_ALL_OUTPUT)
-endif
-
-; if (!version.os eq 'Win32') then begin
-;   res = call_external(librarylocation+'/EMsoftLib.dll', callname, $
-;                       ipar, fpar, EBSDpattern, quats, faccum_e, mLPNH, mLPSH, /F_VALUE, /VERBOSE, /SHOW_ALL_OUTPUT)
-; endif
-
-; if (!version.os eq 'linux') then begin
-;   res = call_external(librarylocation+'/libEMsoftLib.so', callname, $
-;                       ipar, fpar, EBSDpattern, quats, faccum_e, mLPNH, mLPSH, /F_VALUE, /VERBOSE, /SHOW_ALL_OUTPUT)
-; endif
-
-; if (res ne 1.0) then begin
-;   Core_print,'getEBSDPatternsWrapper return code = '+string(res,format="(F4.1)")
-; end 
-
-EBSDpattern = reverse(EBSDpattern, 2)
-
-; apply the correct intensity scaling
-Epat = reform(EBSDpattern)^Efitdata.detgamma
-
-; try a high pass filter
-if (Efitdata.hipassonoff eq 1) then begin
-    hipass = DIGITAL_FILTER(Efitdata.hipasscutoff,1.0,50,7)
-    Epat = Convol(Epat,hipass)
-endif
-
-; remove any ramp
-if (Efitdata.ramponoff eq 1) then begin
-    Eav = mean(Epat)
-    ramp = sfit(Epat,1)
-    Epat = Epat/ramp
-    Epat = Epat * Eav/mean(Epat)
-endif
-
-if (Efitdata.smoothval ne 0) then begin
-    Epat = smooth(Epat,2*Efitdata.smoothval+1)
-endif
-
-npixels = Efitdata.detnumsx*Efitdata.detnumsy
-
-; any gradient or laplacian operators to be applied to the patterns ?
-if (Efitdata.preproc ne 0) then begin
-  if (Efitdata.preproc eq 1) then begin
-    v = reform(roberts(Epat)*mask,npixels)
-    vl = sqrt(total(v*v))
-    simvector = v/vl
-; store the laplacian of the experimental pattern in a normalized column vector
-    v = reform(roberts(float(expEBSDpattern))*mask,npixels)
-    vl = sqrt(total(v*v))
-    expvector = v/vl
-  endif
-end else begin
-  v = reform(float(Epat),npixels)
-  vl = sqrt(total(v*v))
-  simvector = v/vl
-  v = reform(float(expEBSDpattern),npixels)
-  vl = sqrt(total(v*v))
-  expvector = v/vl
-endelse
-
-if (Efitdata.inverseGaussian ne 0) then begin
-  simvector *= inverseGaussianMask 
-  vl = sqrt(total(simvector*simvector))
-  simvector /= vl
-
-  expvector *= inverseGaussianMask 
-  vl = sqrt(total(expvector*expvector))
-  expvector /= vl
-endif
-
-if (Efitdata.ConvCrit eq 0) then begin   ; dot product approach
-; and get the dot product
-  cval = total(simvector * expvector)
-end else begin    ; mutual information approach
-  V = bytarr(2,npixels)
-  V[0,0:*] = bytscl(expvector[0:*]) 
-  V[1,0:*] = bytscl(simvector[0:*]) 
-  bs = 1
-  h = Core_histnd(V,bs,/normalize)
-  cval = Core_mind(h)
-endelse
-
-; then show the pattern ...
-wset,Efitdata.drawID
-Efit_showpattern
-
-; update the iterations counter
-fitIterations += 1L
-
-; and update the parameter value widgets
+; unpack the parameter vector (refined parameters in the order of the parameter table);
+; parameters that are not refined keep their current value
+vals = fitValue
 np = 0
 for i=0,nFit-1 do begin
   if (fitOnOff[i] eq 1) then begin
-    fitValue[i] = param[np]
+    vals[i] = param[np]
     np += 1
   endif
 endfor
+
+; the gamma value is used by Efit_preprocess
+Efitdata.detgamma = vals[4]
+Efitdata.quaternion = Core_eu2qu( vals[5:7] )
+
+; compute the pattern (fpar/ipar setup and call_external are in Efit_simulate)
+EBSDpattern = Efit_simulate(vals[2], vals[3], vals[0], vals[1], vals[8], Efitdata.quaternion)
+cval = Efit_similarity(Efit_preprocess(EBSDpattern), expEBSDpattern)
+
+fitIterations += 1L
+fitValue = vals
 for i=0,nFit-1 do WIDGET_CONTROL, set_value=string(fitValue[i],format="(F9.2)"), Efitwidget_s.fitValue[i]
-
-
-; and finally, put the cval value in the appropriate progress box in the main widget
 WIDGET_CONTROL, set_value=string(cval,FORMAT="(F12.6)"), Efitwidget_s.progress
 
-; and we return the negative value of the convergence parameters, since Efit_amoeba finds a minimum, not a maximum
+Efit_showpattern
+
 return, -cval
 end

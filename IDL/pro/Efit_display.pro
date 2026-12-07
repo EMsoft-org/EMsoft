@@ -36,6 +36,7 @@
 ;> @brief Generates a display widget for the simulated EBSD pattern display
 ;
 ;> @date 10/15/15 MDG 1.0 first attempt at a user-friendly interface
+;> @date 12/04/26 MDG 1.1 three panels side by side in the three-pattern mode
 ;--------------------------------------------------------------------------
 pro Efit_display,dummy
 
@@ -50,11 +51,19 @@ fontstr='-adobe-new century schoolbook-bold-r-normal--14-100-100-100-p-87-iso885
 fontstrlarge='-adobe-new century schoolbook-medium-r-normal--20-140-100-100-p-103-iso8859-1'
 fontstrsmall='-adobe-new century schoolbook-medium-r-normal--14-100-100-100-p-82-iso8859-1'
 
+; display size: one panel in single-pattern mode, three panels side by side in the 
+; three-pattern mode; the panels are scaled down if they do not fit on the screen
+if (Efitdata.npat eq 3) then npanel = 3 else npanel = 1
+avail = float(Efitdata.scrdimx) - 60.0
+Efitdata.dispscale = min([1.0, avail/float(npanel*Efitdata.detnumsx)])
+dispx = npanel*round(Efitdata.dispscale*Efitdata.detnumsx)
+dispy = round(Efitdata.dispscale*Efitdata.detnumsy)
+
 ;------------------------------------------------------------
 ; create the top level widget
-Efitwidget_s.displaybase = WIDGET_BASE(TITLE='Pattern Display Panel', $
+Efitwidget_s.displaybase = WIDGET_BASE(TITLE=(npanel eq 3) ? 'Pattern Display Panel (patterns 1 | 2 | 3)' : 'Pattern Display Panel', $
                         /COLUMN, $
-                        XSIZE=max([Efitdata.detnumsx+20,420]), $
+                        XSIZE=max([dispx+20,420]), $
                         /ALIGN_LEFT, $
 			/TLB_MOVE_EVENTS, $
 			EVENT_PRO='Efit_display_event', $
@@ -62,7 +71,7 @@ Efitwidget_s.displaybase = WIDGET_BASE(TITLE='Pattern Display Panel', $
                         YOFFSET=Efitdata.ylocationdisplay)
 
 block0 = WIDGET_BASE(Efitwidget_s.displaybase, $
-			XSIZE=max([Efitdata.detnumsx,400]), $
+			XSIZE=max([dispx,400]), $
 			/ALIGN_CENTER, $
 			/ROW)
 
@@ -105,7 +114,7 @@ Efitwidget_s.max = Core_WText(block0, '/',fontstr, 5, 25, 15, 1, '---')
 
 ; finally, the draw area...
 block1 = WIDGET_BASE(Efitwidget_s.displaybase, $
-			XSIZE=Efitdata.detnumsx, $
+			XSIZE=dispx, $
 			/ALIGN_CENTER, $
 			/COLUMN)
 
@@ -114,8 +123,8 @@ Efitwidget_s.draw = WIDGET_DRAW(block1, $
 			RETAIN=2, $
 			/FRAME, $
 			/ALIGN_CENTER, $
-			XSIZE=Efitdata.detnumsx, $
-			YSIZE=Efitdata.detnumsy)
+			XSIZE=dispx, $
+			YSIZE=dispy)
 
 ;------------------------------------------------------------
 ; realize the widget structure

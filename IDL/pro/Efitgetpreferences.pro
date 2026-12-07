@@ -86,6 +86,17 @@ if (rs eq 1) then begin
   	'detphi1': Efitdata.detphi1 = float(val)
   	'detphi': Efitdata.detphi = float(val)
   	'detphi2': Efitdata.detphi2 = float(val)
+; three-pattern mode parameters
+  	'npat': Efitdata.npat = long(val)
+  	'scanstepx': Efitdata.scanstepx = float(val)
+  	'scanstepy': Efitdata.scanstepy = float(val)
+  	'patij': begin
+  	           v = long(strsplit(val,/extract))
+  	           Efitdata.pati = v[[0,2,4]]
+  	           Efitdata.patj = v[[1,3,5]]
+  	         endcase
+  	'eulers2': Efitdata.eulers[0:2,1] = float(strsplit(val,/extract))
+  	'eulers3': Efitdata.eulers[0:2,2] = float(strsplit(val,/extract))
 
   	'detsl': Efitdata.detsL = float(val)
   	'detsomega': Efitdata.detsomega = float(val)
@@ -95,6 +106,7 @@ if (rs eq 1) then begin
   	'detsphi1': Efitdata.detsphi1 = float(val)
   	'detsphi': Efitdata.detsphi = float(val)
   	'detsphi2': Efitdata.detsphi2 = float(val)
+  	'detstheta': Efitdata.detstheta = float(val)
 
   	'detml': Efitdata.detmL = float(val)
   	'detmomega': Efitdata.detmomega = float(val)
@@ -104,6 +116,7 @@ if (rs eq 1) then begin
   	'detmphi1': Efitdata.detmphi1 = float(val)
   	'detmphi': Efitdata.detmphi = float(val)
   	'detmphi2': Efitdata.detmphi2 = float(val)
+  	'detmtheta': Efitdata.detmtheta = float(val)
 
 ; window locations
   	'xlocation': Efitdata.xlocation = float(val)
@@ -115,7 +128,7 @@ if (rs eq 1) then begin
   	'xlocationdisplay': Efitdata.xlocationdisplay = float(val)
   	'ylocationdisplay': Efitdata.ylocationdisplay = float(val)
 
-    else: MESSAGE,'unknown option for preferences file'
+    else: print,'Efitgetpreferences: ignoring unknown preferences entry '+nm
     endcase
   endfor
 

@@ -48,7 +48,7 @@ common Efit_data_common, Efitdata
   cmd = 'touch '+Efitdata.appdir+Efitdata.prefname
   spawn, cmd
   openw,1,Efitdata.appdir+Efitdata.prefname
-  nprefs = 45
+  nprefs = 53
   Efitdata.nprefs = nprefs
   printf,1,nprefs
   printf,1,'Efitroot::'+Efitdata.Efitroot
@@ -73,9 +73,17 @@ common Efit_data_common, Efitdata
   printf,1,'detxpc::'+string(Efitdata.detxpc,format="(F7.2)")
   printf,1,'detypc::'+string(Efitdata.detypc,format="(F7.2)")
   printf,1,'detgamma::'+string(Efitdata.detgamma,format="(D9.2)")
-  printf,1,'detphi1::'+string(Efitdata.detphi1,format="(F7.2)")
-  printf,1,'detphi::'+string(Efitdata.detphi,format="(F7.2)")
-  printf,1,'detphi2::'+string(Efitdata.detphi2,format="(F7.2)")
+; the Euler angles in the parameter table belong to pattern 1 (stored in eulers[*,0])
+  printf,1,'detphi1::'+string(Efitdata.eulers[0,0],format="(F7.2)")
+  printf,1,'detphi::'+string(Efitdata.eulers[1,0],format="(F7.2)")
+  printf,1,'detphi2::'+string(Efitdata.eulers[2,0],format="(F7.2)")
+; three-pattern mode parameters
+  printf,1,'npat::'+string(Efitdata.npat,format="(I1)")
+  printf,1,'scanstepx::'+string(Efitdata.scanstepx,format="(F10.4)")
+  printf,1,'scanstepy::'+string(Efitdata.scanstepy,format="(F10.4)")
+  printf,1,'patij::'+string([Efitdata.pati[0],Efitdata.patj[0],Efitdata.pati[1],Efitdata.patj[1],Efitdata.pati[2],Efitdata.patj[2]],format="(6I8)")
+  printf,1,'eulers2::'+string(Efitdata.eulers[0:2,1],format="(3F9.3)")
+  printf,1,'eulers3::'+string(Efitdata.eulers[0:2,2],format="(3F9.3)")
 
   printf,1,'detsl::'+string(Efitdata.detsL,format="(F9.2)")
   printf,1,'detsomega::'+string(Efitdata.detsomega,format="(F7.2)")
@@ -85,6 +93,7 @@ common Efit_data_common, Efitdata
   printf,1,'detsphi1::'+string(Efitdata.detsphi1,format="(F7.2)")
   printf,1,'detsphi::'+string(Efitdata.detsphi,format="(F7.2)")
   printf,1,'detsphi2::'+string(Efitdata.detsphi2,format="(F7.2)")
+  printf,1,'detstheta::'+string(Efitdata.detstheta,format="(F7.2)")
 
   printf,1,'detml::'+string(Efitdata.detmL,format="(F9.2)")
   printf,1,'detmomega::'+string(Efitdata.detmomega,format="(F7.2)")
@@ -94,6 +103,7 @@ common Efit_data_common, Efitdata
   printf,1,'detmphi1::'+string(Efitdata.detmphi1,format="(F7.2)")
   printf,1,'detmphi::'+string(Efitdata.detmphi,format="(F7.2)")
   printf,1,'detmphi2::'+string(Efitdata.detmphi2,format="(F7.2)")
+  printf,1,'detmtheta::'+string(Efitdata.detmtheta,format="(F7.2)")
 
 
 ; window locations

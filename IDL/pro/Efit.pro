@@ -13,6 +13,13 @@
 @Core_LambertInterpolation
 @Core_histnd
 @Core_mind
+@Core_ax2qu
+@Efit_PCshift
+@Efit_PCrotation
+@Efit_simulate
+@Efit_preprocess
+@Efit_similarity
+@Efit_selectpattern
 @Efitcalc
 @Efitinit
 @Efit_display
@@ -28,6 +35,12 @@
 @efit_getEBSDpattern
 @Efit_update
 @Efit_constrainedupdate
+@Efit_update3
+@Efit_constrainedupdate3
+@Efit_fit3
+@Efit_altfit
+@mpfit
+@Efit_lmfit
 @Efitgetpreferences
 @Efitwritepreferences
 @Efitgetfilename
@@ -98,21 +111,8 @@ common getenv_common, librarylocation
 librarylocation = Core_getenv(/lib) 
 
 ; before we do anything, we make sure that the location of the app_user_dir is set 
-res = file_test('~/.idl',/directory)
-if (res ne 1) then begin
-  cmd = 'mkdir .idl'
-  spawn, cmd
-endif 
-res = file_test('~/.idl/emsoft',/directory)
-if (res ne 1) then begin
-  cmd = 'mkdir .idl/emsoft'
-  spawn, cmd
-endif 
 res = file_test('~/.idl/emsoft/vmapps',/directory)
-if (res ne 1) then begin
-  cmd = 'mkdir .idl/emsoft/vmapps'
-  spawn, cmd
-endif 
+if (res ne 1) then file_mkdir, '~/.idl/emsoft/vmapps'
 appdir = '~/.idl/emsoft/vmapps'
 ; this replaces the old app_user_dir('EMsoft','EMsoftPackage','VMapps','Virtual Machine Apps',['This folder is used by virtual machine apps within EMsoft'],1)
 ; to make things compatible with gdl
@@ -146,9 +146,15 @@ Efitwidget_s = {widgetstruct, $
                 draw:long(0), $
                 drawid:long(0), $
                 mpfilename:long(0), $
-                expfilename:long(0), $
+                patfilename:lonarr(3), $          ; file name widgets for the three experimental patterns
+                patload:lonarr(3), $              ; load buttons for the three experimental patterns
+                pati:lonarr(3), $                 ; ROI i coordinate widgets
+                patj:lonarr(3), $                 ; ROI j coordinate widgets
+                scanstepx:long(0), $
+                scanstepy:long(0), $
+                npatmode:long(0), $
+                patselect:long(0), $
                 mploadfile:long(0), $
-                exploadfile:long(0), $
                 mainstop:long(0), $
                 gofit:long(0), $
                 dettheta:long(0), $
@@ -180,6 +186,13 @@ Efitwidget_s = {widgetstruct, $
                 convcrit:long(0), $
                 fitmode:long(0), $
                 goconstrainedfit:long(0), $
+                goaltfit:long(0), $
+                golmfit:long(0), $
+                lmmaxiter:long(0), $
+                lmcoarse:long(0), $
+                bgwidth:long(0), $
+                altmaxcycles:long(0), $
+                alttol:long(0), $
                 preproc:long(0), $
                 ramponoff:long(0), $
                 hipassonoff:long(0), $
@@ -213,7 +226,21 @@ Efitdata = {Efitdatastruct, $
                 drawID:long(0), $
                 mpfilename:'', $
                 energyfilename:'', $
-                expfilename:'', $
+                npat:long(1), $                   ; 1 = single-pattern mode, 3 = three-pattern mode
+                bgwidth:long(0), $                ; band-only criterion: background smoothing width [pixels], 0 = automatic
+                lmmaxiter:long(100), $            ; joint LM fit: maximum number of iterations
+                lmcoarse:long(3), $               ; joint LM fit: coarse alternating (Nelder-Mead, dot product) cycles first
+                altmaxcycles:long(20), $          ; alternating fit: maximum number of (angles, constrained) cycles
+                alttol:float(1.0e-6), $           ; alternating fit: stop when a cycle improves the similarity by less than this
+                curpat:long(0), $                 ; current pattern (0, 1, 2) for Euler angles and x*,y*,z*
+                patfilenames:strarr(3), $
+                patloaded:lonarr(3), $
+                pati:[1L,1L,1L], $                ; ROI grid coordinates (i,j) of the three patterns;
+                patj:[1L,1L,1L], $                ; the upper left pattern of the ROI is (1,1)
+                scanstepx:float(1.0), $           ; scan step size [micron] along i (horizontal)
+                scanstepy:float(1.0), $           ; scan step size [micron] along j (vertical)
+                eulers:fltarr(3,3), $             ; Euler angles [degrees] of the three patterns
+                dispscale:float(1.0), $           ; display scale factor
                 detdelta:float(25.0), $
                 detL:float(15000), $
                 detomega:float(0), $
@@ -327,6 +354,9 @@ Efitdata.ylocation = Efitdata.scrdimx / 8.0
 ; does the preferences file exist ?  If not, create it, otherwise read it
 ; this should also fill in some of the default values for the refinable parameters and the stepsizes and such
 Efitgetpreferences,/noprint
+Efitdata.eulers[0:2,0] = [Efitdata.detphi1, Efitdata.detphi, Efitdata.detphi2]
+if (Efitdata.npat ne 3) then Efitdata.npat = 1
+Efitdata.curpat = 0
 
 ;------------------------------------------------------------
 ;------------------------------------------------------------
@@ -438,9 +468,38 @@ block2 = WIDGET_BASE(block0, $
 
 tmp1 = WIDGET_LABEL(block2, VALUE='Data Files', font=fontstrlarge, /ALIGN_LEFT)
 
-;---------- experimental pattern file name
-file1 = WIDGET_BASE(block2, /ROW, XSIZE=600, /ALIGN_CENTER)
-Efitwidget_s.expfilename = Core_WText(file1,'Exp Pattern File Name', fontstr, 200, 25, 60, 1, Efitdata.expfilename)
+;---------- experimental pattern file names, with ROI grid coordinates (i,j) and load buttons
+for k=0,2 do begin
+  kstr = string(k+1,format="(I1)")
+  file1 = WIDGET_BASE(block2, /ROW, XSIZE=600, /ALIGN_LEFT)
+  Efitwidget_s.patfilename[k] = Core_WText(file1,'Pattern '+kstr, fontstr, 70, 25, 28, 1, Efitdata.patfilenames[k])
+  Efitwidget_s.pati[k] = Core_WTextE(file1,' i', fontstr, 20, 25, 6, 1, string(Efitdata.pati[k],format="(I6)"),'PATI'+kstr,'Efit_event')
+  Efitwidget_s.patj[k] = Core_WTextE(file1,' j', fontstr, 20, 25, 6, 1, string(Efitdata.patj[k],format="(I6)"),'PATJ'+kstr,'Efit_event')
+  Efitwidget_s.patload[k] = WIDGET_BUTTON(file1, $
+                                UVALUE='EXPFILE'+kstr, $
+                                VALUE='Load', $
+                                EVENT_PRO='Efit_event', $
+                                SENSITIVE=(k eq 0), $
+                                /FRAME)
+endfor
+
+;---------- scan step sizes and single/three-pattern mode
+file1 = WIDGET_BASE(block2, /ROW, XSIZE=600, /ALIGN_LEFT)
+Efitwidget_s.scanstepx = Core_WTextE(file1,'Scan step i [micron]', fontstr, 160, 25, 8, 1, string(Efitdata.scanstepx,format="(F8.3)"),'SCANSTEPX','Efit_event')
+Efitwidget_s.scanstepy = Core_WTextE(file1,'  j [micron]', fontstr, 100, 25, 8, 1, string(Efitdata.scanstepy,format="(F8.3)"),'SCANSTEPY','Efit_event')
+
+file1 = WIDGET_BASE(block2, /ROW, XSIZE=600, /ALIGN_LEFT)
+vals = ['single pattern','three patterns']
+Efitwidget_s.npatmode = CW_BGROUP(file1, $
+                        vals, $
+                        /ROW, $
+                        /NO_RELEASE, $
+                        /EXCLUSIVE, $
+                        FONT=fontstr, $
+			                  LABEL_LEFT='Number of patterns', $
+                        EVENT_FUNC ='Efitevent', $
+                        UVALUE='NPATMODE', $
+                        SET_VALUE=(Efitdata.npat eq 3))
 
 ;---------- followed by the master pattern file name and load button
 file2 = WIDGET_BASE(block2, /ROW, XSIZE=600, /ALIGN_CENTER)
@@ -448,13 +507,6 @@ Efitwidget_s.mpfilename = Core_WText(file2,'MP Data File Name', fontstr, 200, 25
 
 ;---------- finally, we'll put a couple of buttons here
 file3 = WIDGET_BASE(block2, XSIZE=550, /ROW)
-
-Efitwidget_s.exploadfile = WIDGET_BUTTON(file3, $
-                                UVALUE='EXPFILE', $
-                                VALUE='Load experimental pattern', $
-                                EVENT_PRO='Efit_event', $
-                                SENSITIVE=1, $
-                                /FRAME)
 
 Efitwidget_s.mploadfile = WIDGET_BUTTON(file3, $
                                 UVALUE='MPFILE', $
@@ -626,6 +678,22 @@ block4 = WIDGET_BASE(block3, $
 			/ALIGN_CENTER, $
 			/COLUMN)
 
+; pattern selector for the three-pattern mode: the Euler angles in the parameter table
+; and the x*, y*, z* values refer to the selected pattern
+line2 = WIDGET_BASE(block4, XSIZE=410, /ROW, /ALIGN_LEFT)
+vals = ['1','2','3']
+Efitwidget_s.patselect = CW_BGROUP(line2, $
+                        vals, $
+                        /ROW, $
+                        /NO_RELEASE, $
+                        /EXCLUSIVE, $
+                        FONT=fontstr, $
+			                  LABEL_LEFT='Euler angles of pattern', $
+                        EVENT_FUNC ='Efitevent', $
+                        UVALUE='PATSELECT', $
+                        SET_VALUE=Efitdata.curpat)
+WIDGET_CONTROL, Efitwidget_s.patselect, SENSITIVE=(Efitdata.npat eq 3)
+
 ; here we put a couple of image adjustment options
 ;
 ; hipass filter with filter coefficient
@@ -706,17 +774,22 @@ block4 = WIDGET_BASE(block3, $
 
 line2 = WIDGET_BASE(block4, XSIZE=410, /ROW, /ALIGN_LEFT)
 
-vals = ['dot product','mutual information']
+vals = ['dot product','mutual info','band only']
 Efitwidget_s.convcrit= CW_BGROUP(line2, $
                         vals, $
                         /ROW, $
                         /NO_RELEASE, $
                         /EXCLUSIVE, $
                         FONT=fontstr, $
-			                  LABEL_LEFT='Fit criterion', $
+			                  LABEL_TOP='Fit criterion', $
                         EVENT_FUNC ='Efitevent', $
                         UVALUE='CONVCRIT', $
                         SET_VALUE=Efitdata.convcrit)
+
+; band-only criterion: width of the boxcar used to estimate the smooth background
+line2 = WIDGET_BASE(block4, XSIZE=410, /ROW, /ALIGN_LEFT)
+Efitwidget_s.bgwidth = Core_WTextE(line2,'Band only: background width [px] (0=auto)', fontstr, 300, 25, 5, 1, string(Efitdata.bgwidth,format="(I5)"),'BGWIDTH','Efit_event')
+
 
 line2 = WIDGET_BASE(block4, XSIZE=410, /ROW, /ALIGN_LEFT)
 vals = ['free','detector','orientation']
@@ -757,6 +830,29 @@ Efitwidget_s.goconstrainedfit = WIDGET_BUTTON(line2, $
                                 EVENT_PRO='Efit_event', $
                                 /ALIGN_CENTER, $
                                 SENSITIVE=0)
+
+; alternating fit: angles only, then constrained (pattern center only), repeated
+; until the similarity stops improving
+line2 = WIDGET_BASE(block4, XSIZE=410, /ROW, /ALIGN_LEFT)
+Efitwidget_s.goaltfit = WIDGET_BUTTON(line2, $
+                                UVALUE='GOALTFIT', $
+                                VALUE='Start Alternating Fit', $
+                                EVENT_PRO='Efit_event', $
+                                /ALIGN_CENTER, $
+                                SENSITIVE=0)
+Efitwidget_s.altmaxcycles = Core_WTextE(line2,' max cycles', fontstr, 80, 25, 4, 1, string(Efitdata.altmaxcycles,format="(I4)"),'ALTMAXCYCLES','Efit_event')
+Efitwidget_s.alttol = Core_WTextE(line2,' tol', fontstr, 30, 25, 8, 1, string(Efitdata.alttol,format="(E8.1)"),'ALTTOL','Efit_event')
+
+; joint Levenberg-Marquardt fit (MPFIT) of all selected parameters of all patterns
+line2 = WIDGET_BASE(block4, XSIZE=410, /ROW, /ALIGN_LEFT)
+Efitwidget_s.golmfit = WIDGET_BUTTON(line2, $
+                                UVALUE='GOLMFIT', $
+                                VALUE='Start Joint LM Fit', $
+                                EVENT_PRO='Efit_event', $
+                                /ALIGN_CENTER, $
+                                SENSITIVE=0)
+Efitwidget_s.lmmaxiter = Core_WTextE(line2,' max iter', fontstr, 60, 25, 4, 1, string(Efitdata.lmmaxiter,format="(I4)"),'LMMAXITER','Efit_event')
+Efitwidget_s.lmcoarse = Core_WTextE(line2,' coarse cycles', fontstr, 95, 25, 3, 1, string(Efitdata.lmcoarse,format="(I3)"),'LMCOARSE','Efit_event')
 
 
 line2 = WIDGET_BASE(block4, XSIZE=410, /ROW, /ALIGN_LEFT)
@@ -805,9 +901,11 @@ WIDGET_CONTROL,Efitwidget_s.base,/REALIZE
 WIDGET_CONTROL, Efitwidget_s.logodraw, GET_VALUE=drawID
 Efitwidget_s.logodrawID = drawID
 ;
-read_jpeg,'Resources/EMsoftVBFFlogo.jpeg',logo
-wset,Efitwidget_s.logodrawID
-tvscl,logo,true=1
+if (file_test('Resources/EMsoftVBFFlogo.jpeg') eq 1) then begin
+  read_jpeg,'Resources/EMsoftVBFFlogo.jpeg',logo
+  wset,Efitwidget_s.logodrawID
+  tvscl,logo,true=1
+endif
 
 ; and hand over control to the xmanager
 XMANAGER,"Efit",Efitwidget_s.base,/NO_BLOCK

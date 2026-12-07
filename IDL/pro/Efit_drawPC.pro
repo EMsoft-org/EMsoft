@@ -36,16 +36,27 @@
 ;> @brief Draw the pattern center as a cross on top of the displayed pattern
 ;
 ;> @date 1/21/21 MDG 1.0 first attempt 
+;> @date 12/04/26 MDG 1.1 panel argument for the three-pattern mode
 ;--------------------------------------------------------------------------
-pro Efit_drawPC,dummy
-
-common Efit_widget_common, Efitwidget_s
+pro Efit_drawPC, k
+; k = display panel (pattern) number; 0 in single-pattern mode
 common Efit_data_common, Efitdata
 
-px = Efitdata.detnumsx/2 + Efitdata.detxpc
-py = Efitdata.detnumsy/2 + Efitdata.detypc
+if (n_elements(k) eq 0) then k = 0
+if (Efitdata.npat eq 3) then begin
+  pc = Efit_PCshift(k, Efitdata.detxpc, Efitdata.detypc, Efitdata.detL)
+end else pc = [Efitdata.detxpc, Efitdata.detypc, Efitdata.detL]
 
-if ((px-10 gt 0) and (px+10 lt Efitdata.detnumsx) and (py-10 gt 0) and (py+10 lt Efitdata.detnumsy)) then begin
+f = Efitdata.dispscale
+nxd = round(f*Efitdata.detnumsx)
+; the detector center lies at device coordinate detnumsx/2 (between the two central 
+; pixels for an even number of pixels, pixel i covering [i,i+1)); use floating point
+; to avoid integer division, which would shift the cross by half a pixel for odd sizes
+px = (0.5*Efitdata.detnumsx + pc[0])*f
+py = (0.5*Efitdata.detnumsy + pc[1])*f
+
+if ((px-10 gt 0) and (px+10 lt nxd) and (py-10 gt 0) and (py+10 lt round(f*Efitdata.detnumsy))) then begin
+    px += k*nxd
     plots, px + [-10,10], [py, py], /dev, color = 250
     plots, [px, px], py + [-10,10], /dev, color = 250
     empty
