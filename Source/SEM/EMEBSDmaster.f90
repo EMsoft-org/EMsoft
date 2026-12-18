@@ -692,7 +692,10 @@ if (doLegendre.eqv..TRUE.) then
   call dsterf(2*emnl%npx-1, diagonal, upd, info) 
 ! the eigenvalues are stored from smallest to largest and we need them in the opposite direction
   allocate(LegendreArray(2*emnl%npx+1))
-  LegendreArray(1:2*emnl%npx+1) = diagonal(2*emnl%npx+1:1:-1)
+  LegendreArray(2:2*emnl%npx) = diagonal(2*emnl%npx-1:1:-1)
+! set the pole values
+  LegendreArray(1) = 1.D0
+  LegendreArray(2*emnl%npx+1) = -1.D0
 ! set the center eigenvalue to 0
   LegendreArray(emnl%npx+1) = 0.D0
   deallocate(diagonal, upd)
