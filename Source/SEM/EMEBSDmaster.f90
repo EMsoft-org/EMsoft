@@ -150,6 +150,7 @@ end program EMEBSDmaster
 !> @date 07/01/19  MDG 7.4 corrected initial beam energy in restart mode 
 !> @date 09/25/19  MDG 8.0 adds code to generate smaller SHTmaster file for Legendre grid
 !< @date 03/02/21  MDG 8.1 started using parallel code for Fourier coefficient computation in Initialize_Cell
+!< @date 12/23/26  MDG 8.2 correction in site occupation handling [teixeiraca]
 !--------------------------------------------------------------------------
 subroutine ComputeMasterPattern(emnl, progname, nmldeffile)
 
@@ -196,7 +197,7 @@ integer(kind=irg)       :: isym,i,j,ik,npy,ipx,ipy,ipz,debug,iE,izz, izzmax, ieq
                            numset,n,ix,iy,iz, io_int(6), nns, nnw, nref, Estart, &
                            istat,gzero,ic,ip,ikk, totstrong, totweak, jh, ierr, nix, niy, nixp, niyp     ! counters
 real(kind=dbl)          :: tpi,Znsq, kkl, DBWF, kin, delta, h, lambda, omtl, srt, dc(3), xy(2), edge, scl, tmp, dx, dxm, dy, dym !
-real(kind=sgl)          :: io_real(5), selE, kn, FN(3), kkk(3), tstop, bp(4), nabsl, etotal, dens, avA, avZ
+real(kind=sgl)          :: io_real(5), selE, kn, FN(3), kkk(3), tstop, bp(4), nabsl, etotal, dens, avA, avZ, occnorm
 real(kind=sgl),allocatable      :: EkeVs(:), svals(:), auxNH(:,:,:,:), auxSH(:,:,:,:), Z2percent(:)  ! results
 real(kind=sgl),allocatable      :: mLPNH(:,:,:,:), mLPSH(:,:,:,:), masterSPNH(:,:,:), masterSPSH(:,:,:)
 real(kind=dbl),allocatable      :: LegendreArray(:), upd(:), diagonal(:)
@@ -875,7 +876,8 @@ energyloop: do iE=Estart,1,-1
      do ix=1,numset
        svals(ix) = real(sum(Lgh(1:nns,1:nns)*Sgh(1:nns,1:nns,ix)))
      end do
-     svals = svals/float(sum(nat(1:numset)))
+     occnorm = sum(real(nat(1:numset),kind=sgl) * real(cell%ATOM_pos(1:numset,4),kind=sgl))
+     svals = svals / occnorm
 
 ! and store the resulting svals values, applying point group symmetry where needed.
      ipx = kij(1,ik)

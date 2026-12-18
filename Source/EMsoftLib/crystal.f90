@@ -1624,6 +1624,7 @@ end subroutine extractposition
 !> @date   01/10/14 MDG 4.0 checked for changes to unitcell type
 !> @date   06/05/14 MDG 4.1 added unit cell pointer argument
 !> @date   08/10/18 MDG 4.2 correct weight factors for average atomic number...
+!> @date   12/23/26 MDG 4.3 [teixeiraca] corrections to site occupation handling
 !--------------------------------------------------------------------------
 recursive subroutine CalcDensity(cell, dens, avZ, avA, Z2percent)
 !DEC$ ATTRIBUTES DLLEXPORT :: CalcDensity
@@ -1637,19 +1638,23 @@ real(kind=sgl),INTENT(OUT)              :: dens, avA, avZ
 real(kind=sgl),OPTIONAL,INTENT(OUT),allocatable  :: Z2percent(:)
 
 real(kind=sgl),allocatable              :: Z2list(:)
-real(kind=sgl)                          :: AW, Z
+real(kind=sgl)                          :: AW, Z, occsum
 integer(kind=irg)                       :: i
 
 ! compute the total atomic weight for the unit cell (g/mol)
 ! also compute the total atomic number
 AW = 0.0
 Z = 0.0
+occsum = 0.0
 do i = 1, cell % ATOM_ntype
   AW = AW + cell%numat(i) * ATOM_weights(cell % ATOM_type(i)) * cell % ATOM_pos(i,4)
   Z = Z + cell%numat(i) * float(cell % ATOM_type(i))
+  AW = AW + cell%numat(i) * ATOM_weights(cell%ATOM_type(i)) * cell%ATOM_pos(i,4)
+  Z = Z + cell%numat(i) * real(cell%ATOM_type(i), kind=sgl) * cell%ATOM_pos(i,4)
+  occsum = occsum + cell%numat(i) * cell%ATOM_pos(i,4)
 end do
-avA = AW/sum( cell%numat(1:cell % ATOM_ntype) * cell%ATOM_pos(1:cell%ATOM_ntype,4) )
-avZ = Z/float(sum( cell%numat(1:cell % ATOM_ntype) ))
+avA = AW / occsum
+avZ = Z / occsum
 
 ! and compute the density in gram/centimeter^3
 dens = AW / sngl(cell % vol * 1.D-21 * cAvogadro)
