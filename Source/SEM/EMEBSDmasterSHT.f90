@@ -432,6 +432,7 @@ deallocate(EBSDMCdata%accum_z)
   call dsterf(2*npx-1, diagonal, upd, info) 
 ! the eigenvalues are stored from smallest to largest and we need them in the opposite direction
   allocate(LegendreArray(0:2*npx))
+! correction by Eric Heikkenen [12/18/26]
   LegendreArray(1:2*npx-1) = diagonal(2*npx-1:1:-1)
 ! set the pole values
   LegendreArray(0) = 1.D0
